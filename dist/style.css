@@ -52,3 +52,7 @@ main{width:min(740px,92%);margin:clamp(24px,5vh,56px) auto 24px}.heading,.cardto
  #practice .panel{min-height:230px}
  #feedback{font-size:.82rem}
 }
+
+#toggleWordHint{width:100%;min-height:44px;margin-top:12px;color:var(--mint)}
+#wordHint:not([hidden]){display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}
+#wordHint span{padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--card);color:var(--mint);font:600 1rem monospace;white-space:nowrap}
