@@ -270,6 +270,7 @@ function show(name) {
   $(decoding ? 'receiveTitle' : 'sendTitle').after($('category'));
   $('category').hidden = !wordMode;
   $('category').value = wordState().category;
+  $('toggleWordHint').hidden = !wordMode || !decoding;
   $('guess').placeholder = wordMode ? '聞き取った単語を入力' : '聞き取った英字を入力';
   $('guess').setAttribute('aria-label', $('guess').placeholder);
   if (name === 'stats') wordMode ? wordStats() : stats();
@@ -309,7 +310,28 @@ function updateMeters() {
   $('wordSeq').textContent = '#' + String(history.length + 1).padStart(4, '0');
 }
 
+function resetWordHint() {
+  $('wordHint').hidden = true;
+  $('wordHint').replaceChildren();
+  $('toggleWordHint').setAttribute('aria-expanded', 'false');
+  $('toggleWordHint').textContent = 'ヒントを表示';
+}
+$('toggleWordHint').onclick = () => {
+  if (!decoding || !wordMode || !target) return;
+  if (!$('wordHint').hidden) return resetWordHint();
+  const groups = [...target].map(letter => {
+    const group = document.createElement('span');
+    group.textContent = marks(codes[letter]);
+    return group;
+  });
+  $('wordHint').replaceChildren(...groups);
+  $('wordHint').hidden = false;
+  $('toggleWordHint').setAttribute('aria-expanded', 'true');
+  $('toggleWordHint').textContent = 'ヒントを隠す';
+};
+
 function newQuestion() {
+  resetWordHint();
   const state = letterState();
   target = wordMode ? pick(wordState()) : draw(state, state.history.at(-1)?.letter);
   $('guess').setCustomValidity('');
@@ -412,7 +434,7 @@ function changeMode(receive, words) {
   s.decoding = decoding = receive;
   s.wordMode = wordMode = words;
   current = target = null;
-  $('feedback').textContent = words ? '強調された文字を順番に入力' : '文字を見て、符号を入力';
+  resetWordHint();  $('feedback').textContent = words ? '強調された文字を順番に入力' : '文字を見て、符号を入力';
   $('wordFeedback').textContent = '';
   save();
   show(page);
