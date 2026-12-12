@@ -197,8 +197,54 @@ $('method').onchange = () => {
   save();
 };
 document.onkeydown=e=>{if(page!=='practice'||decoding||e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='.'||e.key==='1')input('.');else if(e.key==='-'||e.key==='2')input('-');else if(e.key.toLowerCase()==='p')play()};
-function graph(id,points,color){const box=$(id);if(!points.length){box.textContent='回答するとグラフが表示されます。';return}const first=points[0][0],last=points.at(-1)[0],xy=points.map(([t,v],i)=>[(last===first?(points.length===1?.5:i/(points.length-1)):(t-first)/(last-first))*540+4,94-v*86]);const stamp=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});box.innerHTML='<strong>'+fmt(points.at(-1)[1])+'</strong><svg viewBox="0 0 550 100" preserveAspectRatio="none" role="img" aria-label="0から100パーセントの時系列"><path d="M0 8H550 M0 51H550 M0 94H550" stroke="var(--edge)" fill="none"/><polyline fill="none" vector-effect="non-scaling-stroke" stroke="'+color+'" stroke-width="2.5" points="'+xy.map(v=>v.join(',')).join(' ')+'"/><circle cx="'+xy.at(-1)[0]+'" cy="'+xy.at(-1)[1]+'" r="3" fill="'+color+'"/></svg><div class="dates"><span>'+stamp(first)+'</span><span>'+stamp(last)+'</span></div>'}
-function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(-1)?.letter);$('summary').innerHTML=[['累積回答',s.total],['累積正答率',fmt(h.length?s.accuracy:null)],['直近20問',fmt(ratio(h.slice(-20)))],['直近100問',fmt(ratio(h.slice(-100)))]].map(([k,v])=>'<div><label>'+k+'</label><strong>'+v+'</strong></div>').join('');const acc=[],ret=[],streak={},sorted=[...h].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));let rolling=0,mastered=0;sorted.forEach((e,i)=>{rolling+=Number(e.correct)-(i>=20?Number(sorted[i-20].correct):0);const prev=streak[e.letter]||0,now=e.correct?prev+1:0;mastered+=Number(now>=3)-Number(prev>=3);streak[e.letter]=now;const t=Date.parse(e.time);acc.push([t,rolling/Math.min(i+1,20)]);ret.push([t,mastered/26])});graph('chart',acc,'var(--mint)');graph('retention',ret,'var(--amber)');const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
+function graph(id, values, color) {
+  const box = $(id);
+  const count = values.length;
+  if (!count) {
+    box.textContent = '回答するとグラフが表示されます。';
+    return;
+  }
+  const x = index => count === 1 ? 275 : 5 + 540 * index / (count - 1);
+  const y = value => 94 - value * 86;
+  const points = values.map((value, index) => `${x(index)},${y(value)}`).join(' ');
+  const ticks = count === 1 ? [0] : [0, count - 1];
+  if (count >= 5) ticks.splice(1, 0, Math.floor((count - 1) / 2));
+  const labels = ticks.map(index =>
+    `<span style="left:${x(index) / 550 * 100}%">${(index + 1).toLocaleString('ja-JP')}</span>`
+  ).join('');
+  box.innerHTML = `
+    <strong>${fmt(values.at(-1))}</strong>
+    <svg viewBox="0 0 550 100" preserveAspectRatio="none" role="img" aria-label="試行回数に対する割合の推移、全${count}回">
+      <path d="M0 8H550 M0 51H550 M0 94H550" stroke="var(--edge)" fill="none"/>
+      <polyline fill="none" vector-effect="non-scaling-stroke" stroke="${color}" stroke-width="2.5" points="${points}"/>
+      <circle cx="${x(count - 1)}" cy="${y(values.at(-1))}" r="3" fill="${color}"/>
+    </svg>
+    <div class="attempts">${labels}</div><div class="axis-title">試行回数（回）</div>`;
+}
+
+function plotProgress(history, size, accuracyId, retentionId) {
+  const streaks = new Map();
+  let mastered = 0;
+  let rolling = 0;
+  const accuracy = [];
+  const retention = [];
+  history.forEach(({word, letter, correct}, index) => {
+    const item = word ?? letter;
+    const before = streaks.get(item) || 0;
+    const after = correct ? before + 1 : 0;
+    streaks.set(item, after);
+    mastered += Number(after >= 3) - Number(before >= 3);
+    rolling += Number(correct) - Number(history[index - 20]?.correct || false);
+    accuracy.push(rolling / Math.min(index + 1, 20));
+    retention.push(mastered / size);
+  });
+  graph(accuracyId, accuracy, 'var(--mint)');
+  graph(retentionId, retention, 'var(--amber)');
+}
+
+function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(-1)?.letter);$('summary').innerHTML=[['累積回答',s.total],['累積正答率',fmt(h.length?s.accuracy:null)],['直近20問',fmt(ratio(h.slice(-20)))],['直近100問',fmt(ratio(h.slice(-100)))]].map(([k,v])=>'<div><label>'+k+'</label><strong>'+v+'</strong></div>').join('');
+  plotProgress(h, letters.length, 'chart', 'retention');
+  const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
 function prefs(){const c=s.settings;$('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
 for(const id of ['speed','freq','theme'])$(id).oninput=e=>{s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
 function show(name) {
@@ -302,22 +348,7 @@ function wordStats() {
   ];
   $('wordSummary').innerHTML = metrics.map(([label, value]) =>
     '<div><label>' + label + '</label><strong>' + value + '</strong></div>').join('');
-  const streaks = new Map();
-  let mastered = 0;
-  let rolling = 0;
-  const accuracy = [];
-  const retention = [];
-  history.forEach(({word, correct, time}, i) => {
-    const before = streaks.get(word) || 0;
-    const after = correct ? before + 1 : 0;
-    streaks.set(word, after);
-    mastered += Number(after >= 3) - Number(before >= 3);
-    rolling += Number(correct) - Number(history[i - 20]?.correct || false);
-    accuracy.push([Date.parse(time), rolling / Math.min(i + 1, 20)]);
-    retention.push([Date.parse(time), mastered / meanings.size]);
-  });
-  graph('wordChart', accuracy, 'var(--mint)');
-  graph('wordRetention', retention, 'var(--amber)');
+  plotProgress(history, meanings.size, 'wordChart', 'wordRetention');
   renderList();
 }
 
