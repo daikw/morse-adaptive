@@ -108,6 +108,12 @@ function render() {
 }
 
 function input(c) {
+  gradeInput(c);
+  // Play after grading because next() stops active playback.
+  void play(c === '.' ? 'E' : 'T');
+}
+
+function gradeInput(c) {
   entered += c;
   if (entered.length < codes[current[offset]].length) return render();
   sent.push(entered);
