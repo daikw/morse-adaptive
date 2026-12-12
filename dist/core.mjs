@@ -1,0 +1,9 @@
+export const letters=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+export const codes=Object.fromEntries(letters.map((l,i)=>[l,'.- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --..'.split(' ')[i]]));
+export function fresh(){return {version:1,letters:Object.fromEntries(letters.map(l=>[l,{weight:1,correct:0,incorrect:0,streak:0,last:null}])),history:[],total:0,accuracy:0,settings:{theme:'dark',speed:18,freq:600}}}
+export function probabilities(s,last){const sum=letters.reduce((n,l)=>n+(l===last?0:s.letters[l].weight),0);return letters.map(l=>l===last?0:s.letters[l].weight/sum)}
+export function draw(s,last,r=Math.random()){const p=probabilities(s,last);for(let i=0;i<p.length;i++){r-=p[i];if(r<0)return letters[i]}return letters.filter(l=>l!==last).at(-1)}
+export function answer(s,l,ok,time=new Date().toISOString()){const a=s.letters[l],before=a.weight;a.weight=updateWeight(before,ok);a[ok?'correct':'incorrect']++;a.streak=ok?a.streak+1:0;a.last=time;s.history.push({letter:l,correct:ok,time,before,after:a.weight});s.total++;s.accuracy=letters.reduce((n,l)=>n+s.letters[l].correct,0)/s.total}
+export function restore(raw){const x=JSON.parse(raw),s=fresh(),cfg=x.settings;if(x.version!==1||!Array.isArray(x.history)||!cfg||!['dark','light','auto'].includes(cfg.theme)||!Number.isInteger(cfg.speed)||cfg.speed<5||cfg.speed>40||!Number.isInteger(cfg.freq)||cfg.freq<300||cfg.freq>1000)throw Error();for(const e of x.history){if(!letters.includes(e.letter)||typeof e.correct!=='boolean'||typeof e.time!=='string'||!Number.isFinite(Date.parse(e.time)))throw Error();answer(s,e.letter,e.correct,e.time)}s.settings={theme:cfg.theme,speed:cfg.speed,freq:cfg.freq};return s}
+
+export function updateWeight(before, ok) { return Math.min(12,Math.max(.05,ok?before*.55:Math.max(3,before*2.5))); }

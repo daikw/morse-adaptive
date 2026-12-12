@@ -1,0 +1,398 @@
+import { morseWave } from './audio.mjs';
+const defaultMethod = /iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'media' : 'web';
+import { groups, meanings, newWords, restoreWords, distribution, pick, record, pulses } from './words.mjs';
+let wordMode = false;
+let decoding = false;
+let offset = 0;
+let sent = [];
+
+function letterState() {
+  return decoding ? s.received : s;
+}
+function wordState() {
+  return decoding ? s.words : s.sent;
+}
+let target;
+let playback = 0;
+import {letters,codes,fresh,draw,probabilities,answer,restore} from './core.mjs';
+const $=id=>document.getElementById(id),key='morse-adaptive-v1',fmt=n=>n==null?'—':Math.round(n*100)+'%',ratio=a=>a.length?a.filter(e=>e.correct).length/a.length:null;
+let s=fresh(),page='practice',current,entered,ctx,tone,blocked=false;
+function notice(msg){$('status').textContent=msg}
+try{const raw=localStorage.getItem(key);if(raw)s=loadState(raw)}catch{blocked=true;notice('保存データを読み込めません。設定から復元または初期化してください。')}
+s.words ??= newWords();
+s.received ??= fresh();
+s.sent ??= newWords();
+wordMode = s.wordMode === true;
+decoding = s.decoding ?? wordMode;
+function loadState(raw) {
+  const data = JSON.parse(raw);
+  const state = restore(raw);
+  state.words = restoreWords(data.words);
+  if (['media','web'].includes(data.settings.method)) state.settings.method = data.settings.method;
+  state.wordMode = data.wordMode === true;
+  state.decoding = data.decoding ?? state.wordMode;
+  if (typeof state.decoding !== 'boolean') throw Error();
+  state.received = data.received ? restore(JSON.stringify(data.received)) : fresh();
+  state.sent = restoreWords(data.sent);
+  return state;
+}
+function save(){try{if(blocked)throw Error();localStorage.setItem(key,JSON.stringify(s));notice('')}catch{notice('この端末に保存できません。設定からJSONをエクスポートしてください。')}}
+function silence() {
+  playback++;
+  const active = tone;
+  tone = null;
+  setPlaying(false);
+  active?.stop();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    silence();
+    const previous = ctx;
+    ctx = null;
+    previous?.close().catch(() => {});
+  }
+});
+function playMedia(text, request, receiving) {
+  const audio = new Audio();
+  const url = URL.createObjectURL(morseWave(text, s.settings));
+  const player = {
+    stop() {
+      audio.onended = audio.onerror = null;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      URL.revokeObjectURL(url);
+    }
+  };
+  tone = player;
+  audio.onended = () => { if (tone === player) silence(); };
+  audio.onerror = () => failAudio(request);
+  audio.src = url;
+  return audio.play().then(() => {
+    if (tone === player) setPlaying(receiving);
+  });
+}
+function failAudio(request) {
+  if (request !== playback) return;
+  silence();
+  notice('再生できませんでした。設定で再生方式を切り替えてください。');
+}
+const marks = str => [...str].map(c => c === '.' ? '•' : '━').join(' ');
+
+function next() {
+  silence();
+  const state = letterState();
+  current = wordMode ? pick(wordState()) : draw(state, state.history.at(-1)?.letter);
+  entered = '';
+  offset = 0;
+  sent = [];
+  render();
+}
+
+function render() {
+  const state = wordMode ? wordState() : letterState();
+  const count = state.history.length;
+  $('symbol').textContent = current[offset];
+  $('promptWord').hidden = !wordMode;
+  if (wordMode) {
+    const active = document.createElement('b');
+    active.textContent = current[offset];
+    $('promptWord').replaceChildren(current.slice(0, offset), active, current.slice(offset + 1));
+  }
+  $('code').textContent = marks(entered);
+  $('seq').textContent = '#' + String(count + 1).padStart(4, '0');
+  $('total').textContent = count.toLocaleString();
+  $('accuracy').textContent = fmt(count ? (wordMode ? state.correct / count : state.accuracy) : null);
+  $('recent').textContent = fmt(ratio(state.history.slice(-20)));
+}
+
+function input(c) {
+  entered += c;
+  if (entered.length < codes[current[offset]].length) return render();
+  sent.push(entered);
+  entered = '';
+  offset++;
+  if (offset < current.length) return render();
+  const wrong = sent.findIndex((code, index) => code !== codes[current[index]]);
+  const ok = wrong === -1;
+  if (wordMode) {
+    record(wordState(), current, ok ? current : '', undefined, sent.join(' '));
+  } else {
+    answer(letterState(), current, ok);
+  }
+  const result = $('feedback');
+  result.textContent = ok ? '✓ 正解　' + current + '　' + (wordMode ? meanings.get(current) : marks(sent[0]))
+    : '× ' + current + '　' + current[wrong] + ' の正解 ' + marks(codes[current[wrong]]) + '　入力 ' + marks(sent[wrong]);
+  result.dataset.result = ok ? 'correct' : 'incorrect';
+  save();
+  next();
+}
+$('dot').onclick=()=>input('.');$('dash').onclick=()=>input('-');
+function setPlaying(active) {
+  $('sample').textContent = tone && page === 'settings' ? '再生中 · 停止' : '音を試す（SOS）';
+  $('listen').dataset.playing = String(active);
+  $('listenLabel').textContent = active ? '再生中 · タップで停止' : 'タップして再生';
+}
+async function play(text = current, receiving = false) {
+  silence();
+  const request = playback;
+  try {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch { /* Some embedded browsers expose a read-only session. */ }
+    if ((s.settings.method ?? defaultMethod) === 'media') {
+      await playMedia(text, request, receiving);
+      return;
+    }
+    if (ctx?.state === 'closed') ctx = null;
+    ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    let timeout;
+    try {
+      await Promise.race([ctx.resume(), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error('Audio suspended')), 1800);
+      })]);
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (request !== playback) return;
+    if (ctx.state !== 'running') throw Error('Audio interrupted');
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const unit = 1.2 / s.settings.speed;
+    tone = osc;
+    osc.frequency.value = s.settings.freq;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    const base = ctx.currentTime + .035;
+    gain.gain.value = 0;
+    let end = base;
+    for (const pulse of pulses(text)) {
+      const start = base + pulse.start * unit;
+      end = start + pulse.length * unit;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(.25, start + .004);
+      gain.gain.setValueAtTime(.25, end - .004);
+      gain.gain.linearRampToValueAtTime(0, end);
+    }
+    osc.onended = () => {
+      gain.disconnect();
+      osc.disconnect();
+      if (tone === osc) {
+        tone = null;
+        setPlaying(false);
+      }
+    };
+    osc.start(base);
+    osc.stop(end);
+    setPlaying(receiving);
+  } catch {
+    failAudio(request);
+  }
+}
+$('play').onclick=()=>play();$('sample').onclick = () => tone ? silence() : play('SOS');
+$('method').onchange = () => {
+  silence();
+  s.settings.method = $('method').value;
+  save();
+};
+document.onkeydown=e=>{if(page!=='practice'||decoding||e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='.'||e.key==='1')input('.');else if(e.key==='-'||e.key==='2')input('-');else if(e.key.toLowerCase()==='p')play()};
+function graph(id,points,color){const box=$(id);if(!points.length){box.textContent='回答するとグラフが表示されます。';return}const first=points[0][0],last=points.at(-1)[0],xy=points.map(([t,v],i)=>[(last===first?(points.length===1?.5:i/(points.length-1)):(t-first)/(last-first))*540+4,94-v*86]);const stamp=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});box.innerHTML='<strong>'+fmt(points.at(-1)[1])+'</strong><svg viewBox="0 0 550 100" preserveAspectRatio="none" role="img" aria-label="0から100パーセントの時系列"><path d="M0 8H550 M0 51H550 M0 94H550" stroke="var(--edge)" fill="none"/><polyline fill="none" vector-effect="non-scaling-stroke" stroke="'+color+'" stroke-width="2.5" points="'+xy.map(v=>v.join(',')).join(' ')+'"/><circle cx="'+xy.at(-1)[0]+'" cy="'+xy.at(-1)[1]+'" r="3" fill="'+color+'"/></svg><div class="dates"><span>'+stamp(first)+'</span><span>'+stamp(last)+'</span></div>'}
+function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(-1)?.letter);$('summary').innerHTML=[['累積回答',s.total],['累積正答率',fmt(h.length?s.accuracy:null)],['直近20問',fmt(ratio(h.slice(-20)))],['直近100問',fmt(ratio(h.slice(-100)))]].map(([k,v])=>'<div><label>'+k+'</label><strong>'+v+'</strong></div>').join('');const acc=[],ret=[],streak={},sorted=[...h].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));let rolling=0,mastered=0;sorted.forEach((e,i)=>{rolling+=Number(e.correct)-(i>=20?Number(sorted[i-20].correct):0);const prev=streak[e.letter]||0,now=e.correct?prev+1:0;mastered+=Number(now>=3)-Number(prev>=3);streak[e.letter]=now;const t=Date.parse(e.time);acc.push([t,rolling/Math.min(i+1,20)]);ret.push([t,mastered/26])});graph('chart',acc,'var(--mint)');graph('retention',ret,'var(--amber)');const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
+function prefs(){const c=s.settings;$('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
+for(const id of ['speed','freq','theme'])$(id).oninput=e=>{s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
+function show(name) {
+  page = name;
+  silence();
+  for (const button of document.querySelectorAll('[data-page]')) {
+    const active = button.dataset.page === page;
+    $(button.dataset.page).hidden = !active;
+    button.setAttribute('aria-current', active ? 'page' : 'false');
+  }
+  $('direction').hidden = $('modes').hidden = name === 'settings';
+  $('practice').hidden = name !== 'practice' || decoding;
+  $('words').hidden = name !== 'practice' || !decoding;
+  $('receive').setAttribute('aria-pressed', String(decoding));
+  $('send').setAttribute('aria-pressed', String(!decoding));
+  $('lettersMode').setAttribute('aria-pressed', String(!wordMode));
+  $('wordsMode').setAttribute('aria-pressed', String(wordMode));
+  $('letterStats').hidden = wordMode;
+  $('wordStats').hidden = !wordMode;
+  $('receiveTitle').textContent = wordMode ? '単語受信' : '文字受信';
+  $('sendTitle').textContent = wordMode ? '単語送信' : '文字送信';
+  $('alphabet').hidden = wordMode;
+  $(decoding ? 'receiveTitle' : 'sendTitle').after($('category'));
+  $('category').hidden = !wordMode;
+  $('category').value = wordState().category;
+  $('guess').placeholder = wordMode ? '聞き取った単語を入力' : '聞き取った英字を入力';
+  $('guess').setAttribute('aria-label', $('guess').placeholder);
+  if (name === 'stats') wordMode ? wordStats() : stats();
+  if (name === 'practice' && decoding) {
+    if (!target) newQuestion();
+    updateMeters();
+  }
+  if (name === 'practice' && !decoding && !current) next();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));
+$('exp').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(s)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='morse-adaptive-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000)};
+$('imp').onclick=()=>$('file').click();$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const data=loadState(await f.text());if(!confirm('現在の学習データを読み込んだJSONで置き換えますか？'))return;s=data;blocked=false;resetView()}catch{notice('JSONを読み込めません。Morse Adaptiveのエクスポートファイルを選んでください。')}};
+$('reset').onclick=()=>{if(confirm('全回答履歴と設定を初期化しますか？ この操作は取り消せません。')){s=fresh();s.words=newWords();s.received=fresh();s.sent=newWords();blocked=false;resetView()}};
+
+function resetView() {
+  wordMode = !!s.wordMode;
+  decoding = !!s.decoding;
+  current = null;
+  target = null;
+  $('wordFeedback').textContent = '';
+  $('feedback').textContent = '文字を見て、符号を入力';
+  $('category').value = s.words.category;
+  save();
+  prefs();
+  show(page);
+}
+
+function updateMeters() {
+  const state = wordMode ? wordState() : letterState();
+  const history = state.history;
+  const correct = wordMode ? state.correct : state.accuracy * history.length;
+  $('wordTotal').textContent = history.length.toLocaleString();
+  $('wordRate').textContent = fmt(history.length ? correct / history.length : null);
+  $('wordRecent').textContent = fmt(ratio(history.slice(-20)));
+  $('audioInfo').textContent = s.settings.speed + ' WPM · ' + s.settings.freq + ' Hz';
+  $('wordSeq').textContent = '#' + String(history.length + 1).padStart(4, '0');
+}
+
+function newQuestion() {
+  const state = letterState();
+  target = wordMode ? pick(wordState()) : draw(state, state.history.at(-1)?.letter);
+  $('guess').setCustomValidity('');
+  $('guess').value = '';
+  updateMeters();
+}
+
+function gradeWord(skip) {
+  const typed = skip ? '' : $('guess').value.trim().toUpperCase();
+  if (!skip && (!/^[A-Z]+$/.test(typed) || (!wordMode && typed.length !== 1))) {
+    $('guess').focus();
+    $('guess').setCustomValidity(wordMode ? '英字で入力してください' : '英字1文字で入力してください');
+    $('guess').reportValidity();
+    return;
+  }
+  silence();
+  const ok = target === typed;
+  if (wordMode) record(wordState(), target, typed);
+  else answer(letterState(), target, ok);
+  const result = $('wordFeedback');
+  result.dataset.result = ok ? 'correct' : 'incorrect';
+  const label = ok ? '✓ 正解' : skip ? '答え' : '× 不正解';
+  result.textContent = label + '　' + target + '  ' + (wordMode ? meanings.get(target) : marks(codes[target]))
+    + (typed && !ok ? '\n入力　' + typed : '');
+  save();
+  newQuestion();
+  $('guess').focus({preventScroll: true});
+  play(target, true);
+}
+
+function wordStats() {
+  const history = wordState().history;
+  const metrics = [
+    ['累積回答', history.length], ['累積正答率', fmt(ratio(history))],
+    ['直近20問', fmt(ratio(history.slice(-20)))], ['直近100問', fmt(ratio(history.slice(-100)))]
+  ];
+  $('wordSummary').innerHTML = metrics.map(([label, value]) =>
+    '<div><label>' + label + '</label><strong>' + value + '</strong></div>').join('');
+  const streaks = new Map();
+  let mastered = 0;
+  let rolling = 0;
+  const accuracy = [];
+  const retention = [];
+  history.forEach(({word, correct, time}, i) => {
+    const before = streaks.get(word) || 0;
+    const after = correct ? before + 1 : 0;
+    streaks.set(word, after);
+    mastered += Number(after >= 3) - Number(before >= 3);
+    rolling += Number(correct) - Number(history[i - 20]?.correct || false);
+    accuracy.push([Date.parse(time), rolling / Math.min(i + 1, 20)]);
+    retention.push([Date.parse(time), mastered / meanings.size]);
+  });
+  graph('wordChart', accuracy, 'var(--mint)');
+  graph('wordRetention', retention, 'var(--amber)');
+  renderList();
+}
+
+function renderList() {
+  const query = $('search').value.toUpperCase().trim();
+  const list = distribution(wordState()).sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const max = list[0][1];
+  $('scope').textContent = wordState().category + ' · ' + list.length + '語　次回の出題確率順';
+  const rows = document.createDocumentFragment();
+  for (const [word, chance] of list) {
+    const meaning = meanings.get(word);
+    if (!word.includes(query) && !meaning.toUpperCase().includes(query)) continue;
+    const entry = wordState().records[word];
+    const count = entry ? entry.correct + entry.incorrect : 0;
+    const row = document.createElement('tr');
+    const title = row.insertCell();
+    title.textContent = word;
+    const gloss = document.createElement('span');
+    gloss.textContent = meaning;
+    title.append(gloss);
+    const probability = row.insertCell();
+    probability.textContent = (chance * 100).toFixed(3) + '%';
+    const bar = document.createElement('i');
+    bar.style.width = 95 * chance / max + '%';
+    probability.append(document.createElement('br'), bar);
+    row.insertCell().textContent = fmt(count ? entry.correct / count : null);
+    row.insertCell().textContent = count;
+    row.insertCell().textContent = entry?.streak || 0;
+    rows.append(row);
+  }
+  $('wordRows').replaceChildren(rows);
+}
+
+for (const [category, entries] of Object.entries(groups)) {
+  $('category').add(new Option(category + ' · ' + entries.length, category));
+}
+$('category').value = wordState().category;
+$('category').onchange = () => {
+  wordState().category = $('category').value;
+  save();
+  if (decoding) { newQuestion(); play(target, true); }
+  else next();
+};
+$('search').oninput = renderList;
+$('guess').oninput = () => $('guess').setCustomValidity('');
+$('decode').onsubmit = event => {
+  event.preventDefault();
+  gradeWord(false);
+};
+$('giveUp').onclick = () => {
+  $('guess').setCustomValidity('');
+  gradeWord(true);
+};
+$('listen').onclick = () => tone ? silence() : play(target, true);
+$('receive').onclick = () => changeMode(true, wordMode);
+$('send').onclick = () => changeMode(false, wordMode);
+$('lettersMode').onclick = () => changeMode(decoding, false);
+$('wordsMode').onclick = () => changeMode(decoding, true);
+function changeMode(receive, words) {
+  if (receive === decoding && words === wordMode) return;
+  s.decoding = decoding = receive;
+  s.wordMode = wordMode = words;
+  current = target = null;
+  $('feedback').textContent = words ? '強調された文字を順番に入力' : '文字を見て、符号を入力';
+  $('wordFeedback').textContent = '';
+  save();
+  show(page);
+  if (page === 'practice' && decoding) play(target, true);
+}
+const wave = document.querySelector('.wave');
+for (const [i, height] of [8,15,24,12,34,49,24,12,20,37,19,29,16,8,14].entries()) {
+  const bar = document.createElement('i');
+  bar.style.height = height + 'px';
+  bar.style.animationDelay = -i * .13 + 's';
+  wave.append(bar);
+}
+prefs();
+show('practice');
