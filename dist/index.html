@@ -23,6 +23,8 @@
     <span class="wave" aria-hidden="true"></span>
     <span id="listenLabel">タップして再生</span>
   </button>
+  <button id="toggleWordHint" type="button" aria-controls="wordHint" aria-expanded="false" hidden>ヒントを表示</button>
+  <div id="wordHint" aria-label="1文字ずつ区切ったモールス符号" hidden></div>
   <form id="decode">
     <input id="guess" lang="en" inputmode="text" enterkeyhint="done" aria-label="聞き取った単語" placeholder="聞き取った単語を入力" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">
     <div class="actions">
