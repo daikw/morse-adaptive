@@ -276,8 +276,8 @@ function show(name) {
   $(decoding ? 'receiveTitle' : 'sendTitle').after($('category'));
   $('category').hidden = !wordMode;
   $('category').value = wordState().category;
-  $('toggleWordHint').hidden = !wordMode || !decoding;
-  $('guess').placeholder = wordMode ? '聞き取った単語を入力' : '聞き取った英字を入力';
+  $('toggleWordHint').hidden = !decoding;
+  $('guess').placeholder = wordMode ? '聞き取った単語を入力' : '聞き取った英字1文字を入力（自動採点）';
   $('guess').setAttribute('aria-label', $('guess').placeholder);
   if (name === 'stats') wordMode ? wordStats() : stats();
   if (name === 'practice' && decoding) {
@@ -323,7 +323,7 @@ function resetWordHint() {
   $('toggleWordHint').textContent = 'ヒントを表示';
 }
 $('toggleWordHint').onclick = () => {
-  if (!decoding || !wordMode || !target) return;
+  if (!decoding || !target) return;
   if (!$('wordHint').hidden) return resetWordHint();
   const groups = [...target].map(letter => {
     const group = document.createElement('span');
@@ -421,7 +421,13 @@ $('category').onchange = () => {
   else next();
 };
 $('search').oninput = renderList;
-$('guess').oninput = () => $('guess').setCustomValidity('');
+function checkLetterInput(event) {
+  $('guess').setCustomValidity('');
+  if (page !== 'practice' || !decoding || wordMode || !target || event.isComposing) return;
+  if (/^[A-Za-z]$/.test($('guess').value.trim())) gradeWord(false);
+}
+$('guess').oninput = checkLetterInput;
+$('guess').addEventListener('compositionend', checkLetterInput);
 $('decode').onsubmit = event => {
   event.preventDefault();
   gradeWord(false);
@@ -440,7 +446,8 @@ function changeMode(receive, words) {
   s.decoding = decoding = receive;
   s.wordMode = wordMode = words;
   current = target = null;
-  resetWordHint();  $('feedback').textContent = words ? '強調された文字を順番に入力' : '文字を見て、符号を入力';
+  resetWordHint();
+  $('feedback').textContent = words ? '強調された文字を順番に入力' : '文字を見て、符号を入力';
   $('wordFeedback').textContent = '';
   save();
   show(page);
