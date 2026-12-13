@@ -253,6 +253,48 @@ function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(
   const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
 function prefs(){const c=s.settings;$('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
 for(const id of ['speed','freq','theme'])$(id).oninput=e=>{s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
+// On iOS the keyboard can pan the visual viewport without resizing the layout.
+const viewport = window.visualViewport;
+const receiver = $('words');
+let fullHeight = window.innerHeight;
+let frameId = 0;
+
+function fitReceiver() {
+  const height = viewport?.height ?? window.innerHeight;
+  const focused = document.activeElement === $('guess');
+  const available = Math.max(fullHeight, window.innerHeight);
+  const keyboard = available - height > 90 && (viewport?.scale ?? 1) <= 1.05;
+  const compact = !receiver.hidden && focused && keyboard;
+  receiver.classList.toggle('typing', compact);
+  if (compact) {
+    receiver.style.setProperty('--visible-top', (viewport?.offsetTop ?? 0) + 'px');
+    receiver.style.setProperty('--visible-height', height + 'px');
+    receiver.classList.toggle('short', height < 300);
+  } else if (!focused) {
+    fullHeight = window.innerHeight;
+  }
+}
+
+function scheduleFit() {
+  cancelAnimationFrame(frameId);
+  frameId = requestAnimationFrame(fitReceiver);
+}
+viewport?.addEventListener('resize', scheduleFit);
+viewport?.addEventListener('scroll', scheduleFit);
+window.addEventListener('resize', scheduleFit);
+window.addEventListener('orientationchange', () => {
+  fullHeight = 0;
+  scheduleFit();
+});
+$('guess').addEventListener('focus', scheduleFit);
+$('guess').addEventListener('blur', scheduleFit);
+$('dismissKeys').onclick = () => $('guess').blur();
+for (const id of ['listen', 'toggleWordHint', 'giveUp', 'submitWord']) {
+  $(id).addEventListener('mousedown', event => {
+    if (document.activeElement === $('guess')) event.preventDefault();
+  });
+}
+
 function show(name) {
   page = name;
   silence();
@@ -264,6 +306,7 @@ function show(name) {
   $('direction').hidden = $('modes').hidden = name === 'settings';
   $('practice').hidden = name !== 'practice' || decoding;
   $('words').hidden = name !== 'practice' || !decoding;
+  if (receiver.hidden) receiver.classList.remove('typing');
   $('receive').setAttribute('aria-pressed', String(decoding));
   $('send').setAttribute('aria-pressed', String(!decoding));
   $('lettersMode').setAttribute('aria-pressed', String(!wordMode));
