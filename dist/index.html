@@ -23,7 +23,13 @@
     <span class="wave" aria-hidden="true"></span>
     <span id="listenLabel">タップして再生</span>
   </button>
-  <button id="toggleWordHint" type="button" aria-controls="wordHint" aria-expanded="false" hidden>ヒントを表示</button>
+  <div class="tools">
+    <div class="tempo" role="group" aria-label="受信速度">
+      <button id="slower" aria-label="1 WPM 遅く">−</button>
+      <output id="rate"></output>
+      <button id="faster" aria-label="1 WPM 速く">＋</button>
+    </div>
+    <button id="toggleWordHint" type="button" aria-controls="wordHint" aria-expanded="false" hidden>ヒント</button></div>
   <button id="dismissKeys" type="button" aria-label="キーボードを閉じる">閉じる</button>
   <div id="wordHint" aria-label="1文字ずつ区切ったモールス符号" hidden></div>
   <form id="decode">
@@ -36,7 +42,7 @@
   <div id="wordFeedback" role="status"></div>
 </section><section id="practice"><div class="heading"><div><h1 id="sendTitle">文字送信</h1></div><span class="tag" id="alphabet">A — Z</span></div>
 <div class="meters"><div><label>累積回答</label><strong id="total"></strong></div><div><label>正答率</label><strong id="accuracy"></strong></div><div><label>直近20問</label><strong id="recent"></strong></div></div>
-<div class="panel"><div class="card" id="card"><span class="cardtop"><span>欧文モールス</span><span id="seq"></span></span><span class="cross c1">+</span><span class="cross c2">+</span><span class="symbol" id="symbol"></span><span id="promptWord" hidden></span><span id="code"></span><span id="hint">トン・ツーで入力</span></div><button id="play" aria-label="お題の符号を聴く">♪</button></div>
+<div class="panel"><div class="card" id="card"><span class="cardtop"><span>欧文モールス</span><span id="seq"></span></span><span class="symbol" id="symbol"></span><span id="promptWord" hidden></span><span id="code"></span><span id="hint" hidden></span></div><button id="play" aria-label="お題の符号を聴く">♪</button></div>
 <div id="feedback" role="status">文字を見て、符号を入力</div><div class="actions"><button id="dot"><b>●</b>トン <kbd>.</kbd></button><button id="dash"><b>━</b>ツー <kbd>−</kbd></button></div><div class="keys"><kbd>.</kbd> トン <kbd>−</kbd> ツー <kbd>P</kbd> 音声再生</div></section>
 <section id="stats" hidden><small>LEARNING STATISTICS</small><h1>学習統計</h1><div id="letterStats"><div id="summary" class="meters four"></div><article><h2>正答率の推移</h2><p>各回答時点での直近20問の正答率</p><div id="chart"></div></article><article><h2>推定定着率の推移</h2><p>各時点で3回以上連続正解している文字数 ÷ 26。回答履歴から算出した目安です。</p><div id="retention"></div></article><article><h2>苦手な文字</h2><div id="rank"></div></article><article><h2>文字別の学習状況</h2><p>次回抽選の確率。直前の回答文字は1回休みます。</p><div class="scroll"><table><thead><tr><th>文字</th><th>出題確率</th><th>正答率</th><th>回答</th><th>連続正解</th></tr></thead><tbody id="rows"></tbody></table></div></article></div>
 <div id="wordStats" hidden>
@@ -46,5 +52,5 @@
   <article><h2>単語帳と出題確率</h2><p id="scope"></p><input type="search" id="search" aria-label="単語検索" placeholder="単語・意味で検索">
   <div class="scroll"><table><thead><tr><th>単語・意味</th><th>出題確率</th><th>正答率</th><th>回答</th><th>連続正解</th></tr></thead><tbody id="wordRows"></tbody></table></div></article>
 </div></section>
-<section id="settings" hidden><small>PREFERENCES</small><h1>設定</h1><article><h2>音声</h2><label class="field">再生速度 <output id="sv"></output><input type="range" id="speed" min="5" max="40"></label><label class="field">周波数 <output id="fv"></output><input type="range" id="freq" min="300" max="1000"></label><label class="field">再生方式<select id="method"><option value="media">メディア再生</option><option value="web">Web Audio</option></select></label>
-<button id="sample">音を試す（SOS）</button><p>聞こえないときはメディア音量と出力先を確認し、再生方式を切り替えてください。</p></article><article><h2>表示</h2><label>テーマ <select id="theme"><option value="dark">ダーク</option><option value="light">ライト</option><option value="auto">端末に合わせる</option></select></label></article><article><h2>学習データ</h2><p>このブラウザに保存します。端末間の移行にはJSONを利用できます。</p><button id="exp">エクスポート</button> <button id="imp">インポート</button> <button id="reset">初期化</button><input id="file" hidden type="file" accept=".json,application/json"></article></section><div role="status" id="status"></div></main><script type="module" src="./app.mjs"></script></body></html>
+<section id="settings" hidden><h1>設定</h1><article><h2>音声</h2><label class="field">基本速度 <output id="sv"></output><input type="range" id="speed" min="5" max="40"></label><label class="field">周波数 <output id="fv"></output><input type="range" id="freq" min="300" max="1000"></label><label class="field">お手本・受信<select id="method"><option value="media">メディア再生</option><option value="web">Web Audio</option></select></label>
+<button id="sample">音を試す（SOS）</button><p>基本速度を変えると送受信の速度が揃います。受信画面の ± で受信だけ調整できます。</p></article><article><h2>表示</h2><label>テーマ <select id="theme"><option value="dark">ダーク</option><option value="light">ライト</option><option value="auto">端末に合わせる</option></select></label></article><article><h2>学習データ</h2><p>このブラウザに保存します。端末間の移行にはJSONを利用できます。</p><button id="exp">エクスポート</button> <button id="imp">インポート</button> <button id="reset">初期化</button><input id="file" hidden type="file" accept=".json,application/json"></article></section><div role="status" id="status"></div></main><script type="module" src="./app.mjs"></script></body></html>
