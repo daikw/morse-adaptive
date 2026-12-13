@@ -28,6 +28,8 @@ decoding = s.decoding ?? wordMode;
 function loadState(raw) {
   const data = JSON.parse(raw);
   const state = restore(raw);
+  const speed = data.settings.decodeSpeed;
+  if (Number.isInteger(speed) && speed >= 5 && speed <= 40) state.settings.decodeSpeed = speed;
   state.words = restoreWords(data.words);
   if (['media','web'].includes(data.settings.method)) state.settings.method = data.settings.method;
   state.wordMode = data.wordMode === true;
@@ -40,6 +42,12 @@ function loadState(raw) {
 function save(){try{if(blocked)throw Error();localStorage.setItem(key,JSON.stringify(s));notice('')}catch{notice('この端末に保存できません。設定からJSONをエクスポートしてください。')}}
 function silence() {
   playback++;
+  if (keyer) {
+    keyer.osc.stop();
+    keyer.osc.disconnect();
+    keyer.gain.disconnect();
+    keyer = null;
+  }
   const active = tone;
   tone = null;
   setPlaying(false);
@@ -55,7 +63,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function playMedia(text, request, receiving) {
   const audio = new Audio();
-  const url = URL.createObjectURL(morseWave(text, s.settings));
+  const url = URL.createObjectURL(morseWave(text, playbackSettings(receiving)));
   const player = {
     stop() {
       audio.onended = audio.onerror = null;
@@ -81,7 +89,6 @@ function failAudio(request) {
 const marks = str => [...str].map(c => c === '.' ? '•' : '━').join(' ');
 
 function next() {
-  silence();
   const state = letterState();
   current = wordMode ? pick(wordState()) : draw(state, state.history.at(-1)?.letter);
   entered = '';
@@ -107,10 +114,45 @@ function render() {
   $('recent').textContent = fmt(ratio(state.history.slice(-20)));
 }
 
+// Schedule the envelope on the audio clock, including across automatic grading.
+let keyer;
+function keyTone(mark, first) {
+  if (tone) silence();
+  try {
+    if (!keyer) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+      if (ctx?.state === 'closed') ctx = null;
+      ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = s.settings.freq;
+      gain.gain.value = 0;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      keyer = {osc, gain, end: -Infinity};
+    }
+    const active = keyer;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {
+      if (keyer === active) failAudio(playback);
+    });
+    const unit = 1.2 / s.settings.speed;
+    const start = Math.max(ctx.currentTime + .008, active.end + (first ? 3 : 1) * unit);
+    const end = start + (mark === '.' ? 1 : 3) * unit;
+    const volume = active.gain.gain;
+    volume.setValueAtTime(0, start);
+    volume.linearRampToValueAtTime(.25, start + .004);
+    volume.setValueAtTime(.25, end - .004);
+    volume.linearRampToValueAtTime(0, end);
+    active.end = end;
+  } catch {
+    void play(mark === '.' ? 'E' : 'T');
+  }
+}
+
 function input(c) {
+  keyTone(c, entered.length === 0);
   gradeInput(c);
-  // Play after grading because next() stops active playback.
-  void play(c === '.' ? 'E' : 'T');
 }
 
 function gradeInput(c) {
@@ -165,7 +207,7 @@ async function play(text = current, receiving = false) {
     if (ctx.state !== 'running') throw Error('Audio interrupted');
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    const unit = 1.2 / s.settings.speed;
+    const unit = 1.2 / playbackSettings(receiving).speed;
     tone = osc;
     osc.frequency.value = s.settings.freq;
     osc.connect(gain);
@@ -252,7 +294,7 @@ function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(
   plotProgress(h, letters.length, 'chart', 'retention');
   const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
 function prefs(){const c=s.settings;$('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
-for(const id of ['speed','freq','theme'])$(id).oninput=e=>{s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
+for(const id of ['speed','freq','theme'])$(id).oninput=e=>{if(id==='speed')delete s.settings.decodeSpeed;s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
 // On iOS the keyboard can pan the visual viewport without resizing the layout.
 const viewport = window.visualViewport;
 const receiver = $('words');
@@ -289,7 +331,7 @@ window.addEventListener('orientationchange', () => {
 $('guess').addEventListener('focus', scheduleFit);
 $('guess').addEventListener('blur', scheduleFit);
 $('dismissKeys').onclick = () => $('guess').blur();
-for (const id of ['listen', 'toggleWordHint', 'giveUp', 'submitWord']) {
+for (const id of ['slower', 'faster', 'listen', 'toggleWordHint', 'giveUp', 'submitWord']) {
   $(id).addEventListener('mousedown', event => {
     if (document.activeElement === $('guess')) event.preventDefault();
   });
@@ -320,7 +362,7 @@ function show(name) {
   $('category').hidden = !wordMode;
   $('category').value = wordState().category;
   $('toggleWordHint').hidden = !decoding;
-  $('guess').placeholder = wordMode ? '聞き取った単語を入力' : '聞き取った英字1文字を入力（自動採点）';
+  $('guess').placeholder = wordMode ? '単語を入力' : '英字1文字で自動採点';
   $('guess').setAttribute('aria-label', $('guess').placeholder);
   if (name === 'stats') wordMode ? wordStats() : stats();
   if (name === 'practice' && decoding) {
@@ -348,6 +390,26 @@ function resetView() {
   show(page);
 }
 
+function playbackSettings(receiving) {
+  const settings = s.settings;
+  return receiving ? {...settings, speed: settings.decodeSpeed ?? settings.speed} : settings;
+}
+
+function showSpeed() {
+  const {speed} = playbackSettings(true);
+  $('rate').textContent = speed + ' WPM';
+  $('slower').disabled = speed <= 5;
+  $('faster').disabled = speed >= 40;
+}
+for (const [id, delta] of [['slower', -1], ['faster', 1]]) {
+  $(id).onclick = () => {
+    s.settings.decodeSpeed = Math.min(40, Math.max(5, playbackSettings(true).speed + delta));
+    showSpeed();
+    save();
+    if (tone) play(target, true);
+  };
+}
+
 function updateMeters() {
   const state = wordMode ? wordState() : letterState();
   const history = state.history;
@@ -355,7 +417,8 @@ function updateMeters() {
   $('wordTotal').textContent = history.length.toLocaleString();
   $('wordRate').textContent = fmt(history.length ? correct / history.length : null);
   $('wordRecent').textContent = fmt(ratio(history.slice(-20)));
-  $('audioInfo').textContent = s.settings.speed + ' WPM · ' + s.settings.freq + ' Hz';
+  showSpeed();
+  $('audioInfo').textContent = s.settings.freq + ' Hz';
   $('wordSeq').textContent = '#' + String(history.length + 1).padStart(4, '0');
 }
 
@@ -363,7 +426,7 @@ function resetWordHint() {
   $('wordHint').hidden = true;
   $('wordHint').replaceChildren();
   $('toggleWordHint').setAttribute('aria-expanded', 'false');
-  $('toggleWordHint').textContent = 'ヒントを表示';
+  $('toggleWordHint').textContent = 'ヒント';
 }
 $('toggleWordHint').onclick = () => {
   if (!decoding || !target) return;
@@ -376,7 +439,7 @@ $('toggleWordHint').onclick = () => {
   $('wordHint').replaceChildren(...groups);
   $('wordHint').hidden = false;
   $('toggleWordHint').setAttribute('aria-expanded', 'true');
-  $('toggleWordHint').textContent = 'ヒントを隠す';
+  $('toggleWordHint').textContent = '隠す';
 };
 
 function newQuestion() {
