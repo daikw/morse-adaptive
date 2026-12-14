@@ -143,3 +143,15 @@ main{width:min(740px,92%);margin:clamp(24px,5vh,56px) auto 24px}.heading,.cardto
 #words.typing.short #decode{grid-row:3}
 #words.typing.short .actions{margin-top:4px}
 #words.typing.short .actions button{height:44px}
+
+#encodePrefs label{display:flex;align-items:center;justify-content:space-between;min-height:48px;cursor:pointer;color:var(--fg)}
+#encodePrefs input{width:22px;height:22px;accent-color:var(--mint)}
+#manualKeys:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#manualKeys button{min-height:48px;font-weight:600}
+#manualKeys button:disabled{opacity:.45}
+#commitMark{color:var(--mint)}
+#card.unguided #promptWord{font-size:clamp(1.45rem,7vw,3rem);color:var(--mint);line-height:1.2}
+@media(max-width:600px){
+  #manualKeys kbd{display:none}
+  #practice:has(#manualKeys:not([hidden])) .panel{min-height:188px}
+}
