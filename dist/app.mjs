@@ -27,6 +27,9 @@ decoding = s.decoding ?? wordMode;
 function loadState(raw) {
   const data = JSON.parse(raw);
   const state = restore(raw);
+  for (const id of ['showLetter','autoAdvance']) {
+    if (typeof data.settings[id] === 'boolean') state.settings[id] = data.settings[id];
+  }
   const speed = data.settings.decodeSpeed;
   if (Number.isInteger(speed) && speed >= 5 && speed <= 40) state.settings.decodeSpeed = speed;
   state.words = restoreWords(data.words);
@@ -107,9 +110,20 @@ function next() {
 function render() {
   const state = wordMode ? wordState() : letterState();
   const count = state.history.length;
-  $('symbol').textContent = current[offset];
+  const showLetter = s.settings.showLetter !== false;
+  const manual = s.settings.autoAdvance === false;
+  $('manualKeys').hidden = !manual;
+  $('commitMark').disabled = !entered;
+  $('undoMark').disabled = !entered && !sent.length;
+  $('symbol').textContent = showLetter || (!wordMode && !entered) ? current[offset] : '';
+  $('card').classList.toggle('unguided', !showLetter && wordMode);
+  if (!$('feedback').dataset.result) {
+    $('feedback').textContent = manual ? '1文字ごとに確定' : wordMode ? '左から順番に入力' : '文字を見て、符号を入力';
+  }
   $('promptWord').hidden = !wordMode;
-  if (wordMode) {
+  if (wordMode && !showLetter) {
+    $('promptWord').textContent = current;
+  } else if (wordMode) {
     const active = document.createElement('b');
     active.textContent = current[offset];
     $('promptWord').replaceChildren(current.slice(0, offset), active, current.slice(offset + 1));
@@ -158,13 +172,28 @@ function keyTone(mark, first) {
 }
 
 function input(c) {
+  if (s.settings.autoAdvance === false && entered.length >= 4) return;
   keyTone(c, entered.length === 0);
   gradeInput(c);
 }
 
 function gradeInput(c) {
   entered += c;
-  if (entered.length < codes[current[offset]].length) return render();
+  if (s.settings.autoAdvance === false || entered.length < codes[current[offset]].length) return render();
+  commitLetter();
+}
+
+function undoMark() {
+  if (entered) entered = entered.slice(0, -1);
+  else if (sent.length) {
+    entered = sent.pop();
+    offset--;
+  }
+  render();
+}
+
+function commitLetter() {
+  if (!entered) return;
   sent.push(entered);
   entered = '';
   offset++;
@@ -182,6 +211,17 @@ function gradeInput(c) {
   result.dataset.result = ok ? 'correct' : 'incorrect';
   save();
   next();
+}
+$('commitMark').onclick = commitLetter;
+$('undoMark').onclick = undoMark;
+for (const id of ['showLetter','autoAdvance']) {
+  $(id).onchange = () => {
+    s.settings[id] = $(id).checked;
+    if (id === 'autoAdvance' && $(id).checked && current && entered.length >= codes[current[offset]].length) {
+      entered = '';
+    }
+    save();
+  };
 }
 $('dot').onclick=()=>input('.');$('dash').onclick=()=>input('-');
 function setPlaying(active) {
@@ -273,7 +313,18 @@ $('method').onchange = () => {
   s.settings.method = $('method').value;
   save();
 };
-document.onkeydown=e=>{if(page!=='practice'||decoding||e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='.'||e.key==='1')input('.');else if(e.key==='-'||e.key==='2')input('-');else if(e.key.toLowerCase()==='p')play()};
+document.onkeydown = e => {
+  if (page !== 'practice' || decoding || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
+  if (e.key === '.' || e.key === '1') input('.');
+  else if (e.key === '-' || e.key === '2') input('-');
+  else if (e.key.toLowerCase() === 'p') play();
+  else if (s.settings.autoAdvance === false && ['Enter','Backspace'].includes(e.key)) {
+    if (e.key === 'Enter' && e.target.tagName === 'BUTTON' && !e.target.closest('#practice')) return;
+    e.preventDefault();
+    if (e.key === 'Enter') commitLetter();
+    else undoMark();
+  }
+};
 function graph(id, values, color) {
   const box = $(id);
   const count = values.length;
@@ -322,7 +373,9 @@ function plotProgress(history, size, accuracyId, retentionId) {
 function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(-1)?.letter);$('summary').innerHTML=[['累積回答',s.total],['累積正答率',fmt(h.length?s.accuracy:null)],['直近20問',fmt(ratio(h.slice(-20)))],['直近100問',fmt(ratio(h.slice(-100)))]].map(([k,v])=>'<div><label>'+k+'</label><strong>'+v+'</strong></div>').join('');
   plotProgress(h, letters.length, 'chart', 'retention');
   const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
-function prefs(){const c=s.settings;$('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
+function prefs(){const c=s.settings;
+  for (const id of ['showLetter','autoAdvance']) $(id).checked = c[id] !== false;
+  $('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
 for(const id of ['speed','freq','theme'])$(id).oninput=e=>{if(id==='speed')delete s.settings.decodeSpeed;s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
 // On iOS the keyboard can pan the visual viewport without resizing the layout.
 const viewport = window.visualViewport;
@@ -398,7 +451,7 @@ function show(name) {
     if (!target) newQuestion();
     updateMeters();
   }
-  if (name === 'practice' && !decoding && !current) next();
+  if (name === 'practice' && !decoding) current ? render() : next();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>show(b.dataset.page));
@@ -588,6 +641,7 @@ function changeMode(receive, words) {
   s.wordMode = wordMode = words;
   current = target = null;
   resetWordHint();
+  delete $('feedback').dataset.result;
   $('feedback').textContent = words ? '強調された文字を順番に入力' : '文字を見て、符号を入力';
   $('wordFeedback').textContent = '';
   save();
