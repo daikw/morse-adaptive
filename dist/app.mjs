@@ -1,6 +1,5 @@
 import { morseWave } from './audio.mjs';
-const defaultMethod = /iPhone|iPad|iPod/.test(navigator.userAgent)
-  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'media' : 'web';
+const defaultMethod = (window.AudioContext || window.webkitAudioContext) ? 'web' : 'media';
 import { groups, meanings, newWords, restoreWords, distribution, pick, record, pulses } from './words.mjs';
 let wordMode = false;
 let decoding = false;
@@ -40,7 +39,15 @@ function loadState(raw) {
   return state;
 }
 function save(){try{if(blocked)throw Error();localStorage.setItem(key,JSON.stringify(s));notice('')}catch{notice('この端末に保存できません。設定からJSONをエクスポートしてください。')}}
+let pendingQuestion = false;
+function finishPlayback(player) {
+  if (tone !== player) return;
+  const advance = pendingQuestion;
+  silence();
+  if (advance) void play(target, true, true);
+}
 function silence() {
+  pendingQuestion = false;
   playback++;
   if (keyer) {
     keyer.osc.stop();
@@ -74,7 +81,7 @@ function playMedia(text, request, receiving) {
     }
   };
   tone = player;
-  audio.onended = () => { if (tone === player) silence(); };
+  audio.onended = () => finishPlayback(player);
   audio.onerror = () => failAudio(request);
   audio.src = url;
   return audio.play().then(() => {
@@ -182,7 +189,7 @@ function setPlaying(active) {
   $('listen').dataset.playing = String(active);
   $('listenLabel').textContent = active ? '再生中 · タップで停止' : 'タップして再生';
 }
-async function play(text = current, receiving = false) {
+async function play(text = current, receiving = false, afterAnswer = false) {
   silence();
   const request = playback;
   try {
@@ -195,6 +202,7 @@ async function play(text = current, receiving = false) {
     }
     if (ctx?.state === 'closed') ctx = null;
     ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    const cold = ctx.state !== 'running' || ctx.currentTime < .1;
     let timeout;
     try {
       await Promise.race([ctx.resume(), new Promise((_, reject) => {
@@ -208,11 +216,27 @@ async function play(text = current, receiving = false) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const unit = 1.2 / playbackSettings(receiving).speed;
-    tone = osc;
+    const player = {
+      stop() {
+        if (!osc.onended) return;
+        const now = ctx.currentTime;
+        if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(now);
+        else {
+          const level = gain.gain.value;
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setValueAtTime(level, now);
+        }
+        gain.gain.linearRampToValueAtTime(0, now + .006);
+        osc.stop(now + .01);
+      }
+    };
+    tone = player;
     osc.frequency.value = s.settings.freq;
     osc.connect(gain);
     gain.connect(ctx.destination);
-    const base = ctx.currentTime + .035;
+    // Prime the output before short marks and separate consecutive questions.
+    const lead = afterAnswer ? Math.max(.18, 3 * unit) : cold ? .16 : .06;
+    const base = ctx.currentTime + lead;
     gain.gain.value = 0;
     let end = base;
     for (const pulse of pulses(text)) {
@@ -226,15 +250,20 @@ async function play(text = current, receiving = false) {
     osc.onended = () => {
       gain.disconnect();
       osc.disconnect();
-      if (tone === osc) {
-        tone = null;
-        setPlaying(false);
-      }
+      osc.onended = null;
+      finishPlayback(player);
     };
-    osc.start(base);
-    osc.stop(end);
+    osc.start();
+    osc.stop(end + .035);
     setPlaying(receiving);
   } catch {
+    if (request !== playback) return;
+    if ((s.settings.method ?? defaultMethod) === 'web') {
+      silence();
+      const retry = playback;
+      try { await playMedia(text, retry, receiving); return; }
+      catch { failAudio(retry); return; }
+    }
     failAudio(request);
   }
 }
@@ -406,7 +435,7 @@ for (const [id, delta] of [['slower', -1], ['faster', 1]]) {
     s.settings.decodeSpeed = Math.min(40, Math.max(5, playbackSettings(true).speed + delta));
     showSpeed();
     save();
-    if (tone) play(target, true);
+    if (tone && !pendingQuestion) play(target, true);
   };
 }
 
@@ -452,6 +481,10 @@ function newQuestion() {
 }
 
 function gradeWord(skip) {
+  if (pendingQuestion) {
+    $('guess').value = '';
+    return;
+  }
   const typed = skip ? '' : $('guess').value.trim().toUpperCase();
   if (!skip && (!/^[A-Z]+$/.test(typed) || (!wordMode && typed.length !== 1))) {
     $('guess').focus();
@@ -459,7 +492,9 @@ function gradeWord(skip) {
     $('guess').reportValidity();
     return;
   }
-  silence();
+  // A fast single-letter answer must not cut off the final mark.
+  if (wordMode || skip) silence();
+  else pendingQuestion = Boolean(tone);
   const ok = target === typed;
   if (wordMode) record(wordState(), target, typed);
   else answer(letterState(), target, ok);
@@ -471,7 +506,7 @@ function gradeWord(skip) {
   save();
   newQuestion();
   $('guess').focus({preventScroll: true});
-  play(target, true);
+  if (!pendingQuestion) void play(target, true, true);
 }
 
 function wordStats() {
@@ -568,3 +603,21 @@ for (const [i, height] of [8,15,24,12,34,49,24,12,20,37,19,29,16,8,14].entries()
 }
 prefs();
 show('practice');
+
+// Keep the complete practice set locally. Learning data stays in localStorage.
+const offline = document.createElement('p');
+$('settings').append(offline);
+offline.textContent = 'オフライン用データを準備中…';
+async function prepareOffline() {
+  const registration = await navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'});
+  await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((_, reject) => setTimeout(() => reject(Error('Install timeout')), 30000))
+  ]);
+  const ready = await caches.match(new URL('./', location.href));
+  if (!ready) throw Error('Cache missing');
+  offline.textContent = 'オフライン練習の準備完了';
+}
+prepareOffline().catch(() => {
+  offline.textContent = 'オフライン用の保存ができません。通信中に再読み込みしてください。';
+});
