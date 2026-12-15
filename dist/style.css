@@ -155,3 +155,21 @@ main{width:min(740px,92%);margin:clamp(24px,5vh,56px) auto 24px}.heading,.cardto
   #manualKeys kbd{display:none}
   #practice:has(#manualKeys:not([hidden])) .panel{min-height:188px}
 }
+
+#listenPrefs input{width:22px;height:22px;accent-color:var(--mint)}
+#listenPrefs label{min-height:44px}
+#listen:disabled{color:var(--muted);cursor:default}
+#review{box-sizing:border-box;width:min(92vw,500px);max-height:90dvh;background:var(--surface);color:var(--fg);border:1px solid var(--edge);border-radius:18px;padding:20px;text-align:center;overscroll-behavior:contain}
+#review::backdrop{background:#000a}
+#reviewHeading{font-size:.9rem;color:var(--muted)}
+#solution{font:700 clamp(1.6rem,8vw,2.4rem) monospace;overflow-wrap:anywhere;color:var(--mint);margin:14px 0 4px}
+#review p{margin:6px 0 12px;overflow-wrap:anywhere}
+#breakdown{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:16px 0}
+#breakdown div{display:grid;gap:5px;min-width:54px;padding:8px;background:var(--card);border-radius:9px;font:14px monospace;color:var(--mint)}
+#breakdown b{font-size:20px}
+#breakdown span{white-space:nowrap}
+#breakdown .miss{outline:1px solid var(--amber)}
+#breakdown .miss span:last-child{color:var(--amber)}
+#review .actions{position:sticky;bottom:0;background:var(--surface)}
+#review button{height:52px;padding:0;font-size:.94rem}
+#continueWord{background:var(--mint);color:var(--ink)}
