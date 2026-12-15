@@ -1,6 +1,6 @@
 // Bump the revision whenever any shell file changes. Activate after old tabs close.
 const prefix = 'morse-adaptive-shell-';
-const revision = prefix + '20261214-3';
+const revision = prefix + '20261215-1';
 const root = new URL('./', self.location.href);
 const files = ['./','style.css','app.mjs','core.mjs','words.mjs','deck.mjs','audio.mjs'];
 const urls = files.map(file => new URL(file, root).href);
