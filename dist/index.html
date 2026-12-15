@@ -56,9 +56,22 @@
   <div class="scroll"><table><thead><tr><th>単語・意味</th><th>出題確率</th><th>正答率</th><th>回答</th><th>連続正解</th></tr></thead><tbody id="wordRows"></tbody></table></div></article>
 </div></section>
 <section id="settings" hidden><h1>設定</h1>
+<article id="listenPrefs"><h2>練習</h2>
+<label class="field">受信の再生上限<select id="listenLimit"><option value="0">∞ 無制限</option><option value="1">1回</option><option value="2">2回</option><option value="3">3回</option><option value="4">4回</option><option value="5">5回</option><option value="6">6回</option><option value="7">7回</option><option value="8">8回</option><option value="9">9回</option><option value="10">10回</option></select></label>
+<p>1問ごとに最初の自動再生も含みます。復習中は何度でも再生できます。</p>
+<label class="field">単語の採点後に振り返る<input type="checkbox" id="reviewWords" checked></label>
+</article>
 <article id="encodePrefs"><h2>Encode · 送信</h2>
 <label>入力中の文字を表示<input type="checkbox" id="showLetter" checked></label>
 <label>次の文字へ自動で進む<input type="checkbox" id="autoAdvance" checked></label>
 <p>表示をオフにすると、単語は全文だけを表示し、1文字のお題は打ち始めると隠れます。手動では1文字ごとに「確定」を押します。</p>
 </article><article><h2>音声</h2><label class="field">基本速度 <output id="sv"></output><input type="range" id="speed" min="5" max="40"></label><label class="field">周波数 <output id="fv"></output><input type="range" id="freq" min="300" max="1000"></label><label class="field">お手本・受信<select id="method"><option value="media">メディア再生</option><option value="web">Web Audio</option></select></label>
-<button id="sample">音を試す（SOS）</button><p>基本速度を変えると送受信の速度が揃います。受信画面の ± で受信だけ調整できます。</p></article><article><h2>表示</h2><label>テーマ <select id="theme"><option value="dark">ダーク</option><option value="light">ライト</option><option value="auto">端末に合わせる</option></select></label></article><article><h2>学習データ</h2><p>このブラウザに保存します。端末間の移行にはJSONを利用できます。</p><button id="exp">エクスポート</button> <button id="imp">インポート</button> <button id="reset">初期化</button><input id="file" hidden type="file" accept=".json,application/json"></article></section><div role="status" id="status"></div></main><script type="module" src="./app.mjs"></script></body></html>
+<button id="sample">音を試す（SOS）</button><p>基本速度を変えると送受信の速度が揃います。受信画面の ± で受信だけ調整できます。</p></article><article><h2>表示</h2><label>テーマ <select id="theme"><option value="dark">ダーク</option><option value="light">ライト</option><option value="auto">端末に合わせる</option></select></label></article><article><h2>学習データ</h2><p>このブラウザに保存します。端末間の移行にはJSONを利用できます。</p><button id="exp">エクスポート</button> <button id="imp">インポート</button> <button id="reset">初期化</button><input id="file" hidden type="file" accept=".json,application/json"></article></section><div role="status" id="status"></div></main>
+<dialog id="review" aria-labelledby="reviewHeading">
+  <strong id="reviewHeading"></strong>
+  <h2 id="solution"></h2>
+  <p id="meaning"></p>
+  <p id="response"></p>
+  <div id="breakdown"></div>
+  <div class="actions"><button id="replayWord">▶ 聞き直す</button><button id="continueWord" autofocus>次の問題</button></div>
+</dialog><script type="module" src="./app.mjs"></script></body></html>
