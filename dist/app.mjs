@@ -13,6 +13,10 @@ function wordState() {
   return decoding ? s.words : s.sent;
 }
 let target;
+let listens = 0;
+const review = document.getElementById('review');
+const limit = () => s.settings.listenLimit || 0;
+const exhausted = () => limit() > 0 && listens >= limit();
 let playback = 0;
 import {letters,codes,fresh,draw,probabilities,answer,restore} from './core.mjs';
 const $=id=>document.getElementById(id),key='morse-adaptive-v1',fmt=n=>n==null?'—':Math.round(n*100)+'%',ratio=a=>a.length?a.filter(e=>e.correct).length/a.length:null;
@@ -30,6 +34,9 @@ function loadState(raw) {
   for (const id of ['showLetter','autoAdvance']) {
     if (typeof data.settings[id] === 'boolean') state.settings[id] = data.settings[id];
   }
+  const cap = data.settings.listenLimit;
+  if (Number.isInteger(cap) && cap >= 0 && cap <= 10) state.settings.listenLimit = cap;
+  state.settings.reviewWords = data.settings.reviewWords !== false;
   const speed = data.settings.decodeSpeed;
   if (Number.isInteger(speed) && speed >= 5 && speed <= 40) state.settings.decodeSpeed = speed;
   state.words = restoreWords(data.words);
@@ -210,6 +217,7 @@ function commitLetter() {
     : '× ' + current + '　' + current[wrong] + ' の正解 ' + marks(codes[current[wrong]]) + '　入力 ' + marks(sent[wrong]);
   result.dataset.result = ok ? 'correct' : 'incorrect';
   save();
+  if (wordMode && s.settings.reviewWords !== false) return showReview(current, sent, ok);
   next();
 }
 $('commitMark').onclick = commitLetter;
@@ -224,12 +232,73 @@ for (const id of ['showLetter','autoAdvance']) {
   };
 }
 $('dot').onclick=()=>input('.');$('dash').onclick=()=>input('-');
+function showReview(word, input, ok) {
+  $('guess').blur();
+  $('reviewHeading').textContent = (ok ? '✓ 正解' : input.length ? '× 不正解' : '答え') +
+    (decoding ? '　再生 ' + listens + '回' : '');
+  $('solution').textContent = word;
+  $('meaning').textContent = meanings.get(word);
+  $('response').textContent = decoding ? 'あなたの回答　' + (input || '未回答') : '上段は正解、下段は入力した符号';
+  const tiles = Array.from({length:Math.max(word.length, input.length)}, (_, i) => {
+    const tile = document.createElement('div');
+    const letter = word[i];
+    const expected = codes[letter];
+    const actual = input[i];
+    const match = (decoding ? letter : expected) === actual;
+    tile.classList.toggle('miss', !match);
+    const title = document.createElement('b');
+    title.textContent = letter || '—';
+    const code = document.createElement('span');
+    code.textContent = expected ? marks(expected) : '—';
+    const answer = document.createElement('span');
+    answer.textContent = match && decoding ? '✓' : (match ? '' : '× ') +
+      (actual ? decoding ? actual : marks(actual) : '—');
+    tile.append(title, code, answer);
+    return tile;
+  });
+  $('breakdown').replaceChildren(...tiles);
+  $('replayWord').textContent = '▶ 聞き直す';
+  review.showModal();
+  review.scrollTop = 0;
+}
+$('replayWord').onclick = () => {
+  if (tone) silence();
+  else void play(decoding ? target : current, decoding);
+};
+function continueWord() {
+  if (!review.open) return;
+  silence();
+  review.close();
+  if (decoding) {
+    $('wordFeedback').textContent = '';
+    newQuestion();
+    $('guess').focus({preventScroll:true});
+    void play(target, true, true);
+  } else {
+    $('feedback').textContent = '左から順番に入力';
+    delete $('feedback').dataset.result;
+    next();
+  }
+}
+$('continueWord').onclick = continueWord;
+review.oncancel = e => { e.preventDefault(); continueWord(); };
+
+function refreshListen(active) {
+  const locked = !active && exhausted();
+  $('listen').disabled = locked;
+  const remaining = limit() ? ' · 残り' + Math.max(0, limit() - listens) + '回' : '';
+  $('listenLabel').textContent = locked ? '再生上限に到達' :
+    (active ? '再生中 · 停止' : 'タップして再生') + remaining;
+}
 function setPlaying(active) {
+  if (active && !review.open) listens++;
+  if (review.open) $('replayWord').textContent = tone ? '■ 停止' : '▶ 聞き直す';
   $('sample').textContent = tone && page === 'settings' ? '再生中 · 停止' : '音を試す（SOS）';
   $('listen').dataset.playing = String(active);
-  $('listenLabel').textContent = active ? '再生中 · タップで停止' : 'タップして再生';
+  refreshListen(active && !review.open);
 }
 async function play(text = current, receiving = false, afterAnswer = false) {
+  if (receiving && !review.open && exhausted()) return;
   silence();
   const request = playback;
   try {
@@ -314,7 +383,7 @@ $('method').onchange = () => {
   save();
 };
 document.onkeydown = e => {
-  if (page !== 'practice' || decoding || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
+  if (review.open || page !== 'practice' || decoding || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return;
   if (e.key === '.' || e.key === '1') input('.');
   else if (e.key === '-' || e.key === '2') input('-');
   else if (e.key.toLowerCase() === 'p') play();
@@ -373,7 +442,15 @@ function plotProgress(history, size, accuracyId, retentionId) {
 function stats(){const s=letterState();const h=s.history,p=probabilities(s,h.at(-1)?.letter);$('summary').innerHTML=[['累積回答',s.total],['累積正答率',fmt(h.length?s.accuracy:null)],['直近20問',fmt(ratio(h.slice(-20)))],['直近100問',fmt(ratio(h.slice(-100)))]].map(([k,v])=>'<div><label>'+k+'</label><strong>'+v+'</strong></div>').join('');
   plotProgress(h, letters.length, 'chart', 'retention');
   const ranked=letters.filter(l=>s.letters[l].incorrect).sort((a,b)=>{const x=s.letters[a],y=s.letters[b];return x.correct/(x.correct+x.incorrect)-y.correct/(y.correct+y.incorrect)||y.incorrect-x.incorrect});$('rank').textContent=ranked.slice(0,5).map((l,i)=>{const a=s.letters[l];return (i+1)+'. '+l+'（正答率 '+fmt(a.correct/(a.correct+a.incorrect))+'）'}).join('　')||'不正解の記録はまだありません。';$('rows').innerHTML=letters.map((l,i)=>{const a=s.letters[l],n=a.correct+a.incorrect;return '<tr><td><b>'+l+'</b></td><td>'+(100*p[i]).toFixed(2)+'%<br><i style="width:'+Math.round(95*p[i]/Math.max(...p))+'%"></i></td><td>'+fmt(n?a.correct/n:null)+'</td><td>'+n+'</td><td>'+a.streak+'</td></tr>'}).join('')}
+$('listenLimit').onchange = () => {
+  s.settings.listenLimit = Number($('listenLimit').value);
+  refreshListen(false);
+  save();
+};
+$('reviewWords').onchange = () => { s.settings.reviewWords = $('reviewWords').checked; save(); };
 function prefs(){const c=s.settings;
+  $('listenLimit').value = String(limit());
+  $('reviewWords').checked = c.reviewWords !== false;
   for (const id of ['showLetter','autoAdvance']) $(id).checked = c[id] !== false;
   $('method').value=c.method ?? defaultMethod;document.documentElement.dataset.theme=c.theme==='auto'?(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark'):c.theme;$('theme').value=c.theme;$('speed').value=c.speed;$('freq').value=c.freq;$('sv').textContent=c.speed+' WPM';$('fv').textContent=c.freq+' Hz'}
 for(const id of ['speed','freq','theme'])$(id).oninput=e=>{if(id==='speed')delete s.settings.decodeSpeed;s.settings[id]=id==='theme'?e.target.value:Number(e.target.value);prefs();save()};matchMedia('(prefers-color-scheme:light)').addEventListener('change',prefs);
@@ -488,7 +565,7 @@ for (const [id, delta] of [['slower', -1], ['faster', 1]]) {
     s.settings.decodeSpeed = Math.min(40, Math.max(5, playbackSettings(true).speed + delta));
     showSpeed();
     save();
-    if (tone && !pendingQuestion) play(target, true);
+    if (tone && !pendingQuestion && !limit()) play(target, true);
   };
 }
 
@@ -525,6 +602,8 @@ $('toggleWordHint').onclick = () => {
 };
 
 function newQuestion() {
+  listens = 0;
+  refreshListen(false);
   resetWordHint();
   const state = letterState();
   target = wordMode ? pick(wordState()) : draw(state, state.history.at(-1)?.letter);
@@ -534,6 +613,7 @@ function newQuestion() {
 }
 
 function gradeWord(skip) {
+  if (review.open) return;
   if (pendingQuestion) {
     $('guess').value = '';
     return;
@@ -557,6 +637,10 @@ function gradeWord(skip) {
   result.textContent = label + '　' + target + '  ' + (wordMode ? meanings.get(target) : marks(codes[target]))
     + (typed && !ok ? '\n入力　' + typed : '');
   save();
+  if (wordMode && s.settings.reviewWords !== false) {
+    updateMeters();
+    return showReview(target, typed, ok);
+  }
   newQuestion();
   $('guess').focus({preventScroll: true});
   if (!pendingQuestion) void play(target, true, true);
